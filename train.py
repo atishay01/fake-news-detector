@@ -11,6 +11,7 @@ Outputs:
 """
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import joblib
@@ -28,6 +29,8 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import ComplementNB, MultinomialNB
 from sklearn.pipeline import Pipeline
+
+from data_checks import dedupe_texts, leakage_report
 
 ROOT = Path(__file__).parent
 MODELS = ROOT / "models"
@@ -59,13 +62,32 @@ def load_data() -> pd.DataFrame:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--dedupe",
+        action="store_true",
+        help="drop duplicate articles before splitting (off by default so that the "
+        "published metrics stay reproducible; the leakage report is printed either way)",
+    )
+    args = ap.parse_args()
+
     df = load_data().dropna().sample(frac=1, random_state=42).reset_index(drop=True)
+    if args.dedupe:
+        before = len(df)
+        df = dedupe_texts(df)
+        print(f"--dedupe: removed {before - len(df):,} duplicate articles")
     print(f"Dataset: {len(df):,} rows")
     print(f"Label distribution:\n{df['label'].value_counts().to_string()}\n")
 
     X_train, X_test, y_train, y_test = train_test_split(
         df["text"], df["label"],
         test_size=0.2, random_state=42, stratify=df["label"],
+    )
+
+    leak = leakage_report(X_train, X_test)
+    print(
+        f"Train/test overlap: {leak['test_rows_also_in_train']:,} of {leak['test_rows']:,} "
+        f"test articles ({leak['test_overlap_pct']}%) also appear in the training set"
     )
 
     ensemble = VotingClassifier(
@@ -101,7 +123,11 @@ def main() -> None:
     print(f"ROC-AUC: {auc:.4f}")
 
     (REPORTS / "metrics.txt").write_text(
-        f"{report}\nROC-AUC: {auc:.4f}\n", encoding="utf-8"
+        f"{report}\nROC-AUC: {auc:.4f}\n"
+        f"Train/test overlap: {leak['test_rows_also_in_train']} of {leak['test_rows']} "
+        f"test articles ({leak['test_overlap_pct']}%)\n"
+        f"Deduplicated before split: {args.dedupe}\n",
+        encoding="utf-8",
     )
 
     fig, ax = plt.subplots(figsize=(5, 4))

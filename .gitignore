@@ -18,3 +18,5 @@ Interview_Preparation_Wink.md
 # Keep the trained model in the repo so Streamlit Cloud can serve it without
 # re-training on every cold start. Remove the leading `#` to exclude instead.
 # models/*.joblib
+__pycache__/
+.pytest_cache/

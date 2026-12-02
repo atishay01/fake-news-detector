@@ -20,11 +20,11 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import requests
 import streamlit as st
 from bs4 import BeautifulSoup
 
 import multimodal as mm
+from safe_fetch import fetch_public_html
 
 MODEL_PATH = Path(__file__).parent / "models" / "fake_news_model.joblib"
 TRANSFORMER_MODEL = "hamzab/roberta-fake-news-classification"
@@ -170,9 +170,9 @@ def fetch_article_text(url: str) -> str:
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36"
         )
     }
-    resp = requests.get(url, headers=headers, timeout=15)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
+    # SSRF-safe: public hosts only, redirects re-validated, size-capped.
+    html = fetch_public_html(url, headers=headers, timeout=15)
+    soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "header", "footer",
                      "nav", "aside", "form"]):
         tag.decompose()
