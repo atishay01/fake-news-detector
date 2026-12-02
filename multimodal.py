@@ -276,19 +276,41 @@ def _load_source_credibility() -> dict:
         return {}
 
 
+def _host_of(url: Optional[str]) -> Optional[str]:
+    """Extract a bare, lower-case hostname from a user-typed URL.
+
+    Handles scheme-less input ("reuters.com/world/x"), ports, credentials and a
+    leading "www." prefix. (An earlier version used ``.lstrip("www.")``, which
+    strips *characters* rather than a prefix: ``wsj.com`` became ``sj.com`` and
+    the satire site ``worldnewsdailyreport.com`` was scored as unknown.)
+    """
+    if not url or not url.strip():
+        return None
+    raw = url.strip()
+    if "://" not in raw:
+        raw = "//" + raw  # lets urlparse see "reuters.com/x" as a netloc
+    try:
+        host = urlparse(raw).hostname
+    except ValueError:
+        return None
+    if not host:
+        return None
+    host = host.lower().rstrip(".")
+    return host.removeprefix("www.")
+
+
 def _score_source(url: Optional[str], creds: dict) -> tuple[Optional[float], str]:
     """Return (score_in_[0,1] or None, human_label) for a URL's domain."""
     if not url:
         return None, "No URL provided"
-    try:
-        host = urlparse(url).netloc.lower().lstrip("www.")
-    except Exception:
+    host = _host_of(url)
+    if host is None:
         return None, "Could not parse URL"
-    if not host:
-        return None, "Empty host"
 
     # exact or suffix match
     for domain, tier in creds.items():
+        if domain.startswith("_"):  # metadata keys such as "_comment"
+            continue
         if host == domain or host.endswith("." + domain):
             mapping = {
                 "trusted": (0.90, f"{host}: trusted wire / mainstream"),

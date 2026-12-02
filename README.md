@@ -12,7 +12,7 @@ A **multimodal** fake/real news classifier with a Streamlit dashboard. Paste an 
 - Classifies English news as **FAKE / REAL / UNCERTAIN** using **three independent modalities**, then fuses them:
   1. **Text** — RoBERTa transformer (default) or TF-IDF + soft-voting ensemble baseline.
   2. **Image** — CLIP image↔text cosine similarity ("does the photo actually match the article?") plus lightweight image-origin forensics (EXIF, dimensions, format).
-  3. **Metadata** — clickbait markers, linguistic features (caps ratio, sentence length, named-entity density) and source-domain reputation from a hand-curated list of 50 outlets.
+  3. **Metadata** — clickbait markers, linguistic features (caps ratio, sentence length, named-entity density) and source-domain reputation from a hand-curated list of 46 outlets.
 - Uses **late fusion** — each modality is scored independently, then combined with a confidence-weighted average. The UI exposes per-modality scores and the exact weights used, so the final verdict is fully auditable.
 - Sidebar controls let the user **toggle modalities on/off** and **re-weight** them live — useful for demoing ablations.
 - Ships with a reproducible training script for the text baseline and held-out test metrics.
@@ -55,7 +55,7 @@ A **multimodal** fake/real news classifier with a Streamlit dashboard. Paste an 
 │   ├── presentation.pptx        # Project presentation
 │   └── bibtex.txt               # Citations
 └── data/
-    └── source_credibility.json  # Hand-curated domain reputation list (50 outlets)
+    └── source_credibility.json  # Hand-curated domain reputation list (46 outlets)
 ```
 
 ## Quickstart (local)
@@ -94,21 +94,11 @@ The CLIP image–text modality is **disabled by default** on the live Streamlit 
    ```
 2. Go to <https://share.streamlit.io> → **New app** → pick the repo → main file = `app.py` → **Deploy**.
 3. Streamlit Cloud installs `requirements.txt` and loads `models/fake_news_model.joblib` directly — no retraining on deploy.
-4. Copy the resulting URL back into the **Live demo** line at the top of this README, and put the same URL on the resume next to this project.
-
-## Why not Google Colab?
-
-Colab is great for exploration and one-off training, but it is a poor choice for a demo you want to show an interviewer:
-
-- Sessions expire, re-uploading data gets tedious, and sharing a Colab link means the reviewer has to run cells.
-- Colab notebooks are not a deployed product — recruiters expect a live URL they can click.
-- If the dataset was uploaded mid-session, the link breaks the moment the runtime disconnects, which matches what you observed.
-
-**Use this instead:** train locally (or on Colab if you want the GPU), commit the saved `.joblib` to GitHub, let Streamlit Cloud serve it. The reviewer clicks one URL and gets a working app.
+4. Update the **Live demo** line at the top of this README with the resulting URL.
 
 ## Results
 
-Run `python train.py` and the metrics land in `reports/metrics.txt`. Typical numbers for the TF-IDF + soft-voting text baseline on this dataset (the fused RoBERTa + CLIP system is not benchmarked here):
+Run `python train.py` and the metrics land in `reports/metrics.txt`. Numbers from `reports/metrics.txt` for the TF-IDF + soft-voting text baseline on this dataset (the fused RoBERTa + CLIP system is not benchmarked here):
 
 | Metric | Value |
 |---|---|
@@ -125,7 +115,7 @@ Run `python train.py` and the metrics land in `reports/metrics.txt`. Typical num
 **Baseline:** TF-IDF + soft-voting ensemble (LogReg + MultinomialNB + ComplementNB).
 **Held-out test accuracy:** 96%  ·  **ROC-AUC:** 0.994
 
-**Measured out-of-distribution behaviour** (real samples, baseline ensemble):
+**Informal out-of-distribution spot checks** (a handful of hand-picked articles, run manually; the samples and script are not in this repo, so treat this as anecdotal and not reproducible):
 
 | Input style | Ensemble says | RoBERTa says |
 |---|---|---|
@@ -138,7 +128,7 @@ Run `python train.py` and the metrics land in `reports/metrics.txt`. Typical num
 
 **UNCERTAIN band:** The dashboard shows predictions below 70% confidence as `UNCERTAIN` rather than forcing a FAKE / REAL call. This is honest and matches how the model actually behaves on OOD input.
 
-**Next iteration (roadmap step 1):** DistilBERT fine-tuned on a diverse mix (LIAR + FakeNewsNet + ISOT) to reduce the stylistic bias and raise OOD performance.
+**Planned:** DistilBERT fine-tuned on a diverse mix (LIAR + FakeNewsNet + ISOT) to reduce the stylistic bias and raise OOD performance.
 
 ## Multimodal architecture
 
@@ -168,7 +158,7 @@ Run `python train.py` and the metrics land in `reports/metrics.txt`. Typical num
 
 Each modality returns a `ModalitySignal(score, confidence, label, details)`. A signal with `confidence=0` (e.g. no image provided) is dropped from the fusion and the remaining weights are renormalised, so the system degrades gracefully when fewer modalities are available.
 
-## Roadmap (good interview talking points)
+## Roadmap
 
 - [x] Add multimodal signals (image + metadata) and a late-fusion layer
 - [x] Expose per-modality scores in the UI for auditability
@@ -177,6 +167,23 @@ Each modality returns a `ModalitySignal(score, confidence, label, details)`. A s
 - [ ] Add a "why this prediction" SHAP panel alongside the current TF-IDF signal tokens
 - [ ] Log predictions to SQLite so the dashboard can show a usage history
 
+## Data quality note
+
+`train.py` prints and records (in `reports/metrics.txt`) how many test articles also appear in the training set. Exact duplicates across a random split inflate accuracy, so the 0.96 above should be read as an upper bound for this dataset; run `python train.py --dedupe` to measure without them. The reported metrics cover only the TF-IDF baseline, not RoBERTa, CLIP or the fused verdict.
+
+## Security
+
+The "Fetch article body" feature makes the *server* download a user-supplied URL. `safe_fetch.py` allows only public http(s) hosts, rejects private/loopback/link-local/metadata addresses (re-checked on every redirect), and caps response size and content type. Residual DNS-rebinding risk is documented in that module; for hosted deployments, run without access to internal networks.
+
+## Tests
+
+```bash
+pip install -r requirements.txt pytest
+pytest
+```
+
+Tests cover fusion invariants, metadata heuristics, source-domain scoring, SSRF protection, image forensics, and that the committed model loads under the pinned scikit-learn.
+
 ## License
 
-MIT
+MIT, see `LICENSE`.
